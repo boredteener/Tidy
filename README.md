@@ -14,11 +14,12 @@ A free, offline-first iPhone camera roll cleaner. No ads, accounts, subscription
 
 ## Install on your iPhone
 
-1. Open **Actions** in this repository and choose **Build Tidy IPA**.
-2. Open the latest successful run. If no run appears, select **Run workflow** on main (GitHub Actions must be enabled).
-3. Download the **Tidy-v0.1** artifact and extract its ZIP to find Tidy-v0.1.ipa.
-4. Sign and sideload the unsigned IPA with Sideloadly or AltStore using your own Apple account. No App Store release or jailbreak is needed. Enable Developer Mode if prompted by iOS. A free Apple account typically requires refreshing the app every seven days.
-5. Open Tidy and grant Photos access.
+1. Open [Releases](https://github.com/boredteener/Tidy/releases).
+2. Open **Tidy v0.1** and download **Tidy-v0.1.ipa** directly from Assets.
+3. Sign and sideload the unsigned IPA with Sideloadly or AltStore using your own Apple account. No App Store release or jailbreak is needed. Enable Developer Mode if prompted by iOS. A free Apple account typically requires refreshing the app every seven days.
+4. Open Tidy and grant Photos access.
+
+If the release is not available yet, check [Actions](https://github.com/boredteener/Tidy/actions). A successful build automatically publishes the IPA to Releases; a failed build does not replace the existing download.
 
 ## Test on your phone
 

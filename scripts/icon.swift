@@ -1,7 +1,7 @@
 #!/usr/bin/env swift
 import AppKit
 let size = 1024
-let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
 NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
 func color(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> NSColor { NSColor(srgbRed: r, green: g, blue: b, alpha: 1) }
@@ -25,6 +25,6 @@ check.stroke()
 NSGraphicsContext.restoreGraphicsState()
 let folder = URL(fileURLWithPath: "Tidy/Assets.xcassets/AppIcon.appiconset")
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-try bitmap.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent("Icon.png"))
+try bitmap.representation(using: NSBitmapImageRep.FileType.png, properties: [:])!.write(to: folder.appendingPathComponent("Icon.png"))
 try Data(#"{"images":[{"filename":"Icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}"#.utf8).write(to: folder.appendingPathComponent("Contents.json"))
 try Data(#"{"info":{"author":"xcode","version":1}}"#.utf8).write(to: folder.deletingLastPathComponent().appendingPathComponent("Contents.json"))
