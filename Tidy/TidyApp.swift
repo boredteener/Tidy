@@ -435,6 +435,7 @@ struct AssetImage: View {
     @State private var image: UIImage?
     @State private var request: PHImageRequestID = PHInvalidImageRequestID
     @State private var failed = false
+    @State private var generation = UUID()
     var body: some View {
         GeometryReader { geo in
             ZStack {
@@ -448,13 +449,15 @@ struct AssetImage: View {
             }.frame(width: geo.size.width, height: geo.size.height).clipped()
         }
         .onAppear { load() }
-        .onDisappear { if request != PHInvalidImageRequestID { PHImageManager.default().cancelImageRequest(request) }; request = PHInvalidImageRequestID }
+        .onDisappear { generation = UUID(); if request != PHInvalidImageRequestID { PHImageManager.default().cancelImageRequest(request) }; request = PHInvalidImageRequestID }
         .onChange(of: asset.localIdentifier) { _, _ in load() }
         .accessibilityLabel(asset.mediaType == .video ? "Video thumbnail" : "Photo")
     }
     private func load() {
         if request != PHInvalidImageRequestID { PHImageManager.default().cancelImageRequest(request) }
         image = nil; failed = false
+        let token = UUID()
+        generation = token
         let options = PHImageRequestOptions()
         options.deliveryMode = .opportunistic
         options.resizeMode = .fast
@@ -462,7 +465,7 @@ struct AssetImage: View {
         let target = thumbnail ? CGSize(width: 180, height: 180) : CGSize(width: 1600, height: 1600)
         request = PHImageManager.default().requestImage(for: asset, targetSize: target, contentMode: thumbnail ? .aspectFill : .aspectFit, options: options) { result, info in
             DispatchQueue.main.async {
-                guard (info?[PHImageCancelledKey] as? Bool) != true else { return }
+                guard generation == token, (info?[PHImageCancelledKey] as? Bool) != true else { return }
                 if let result { image = result; failed = false }
                 else if (info?[PHImageResultIsDegradedKey] as? Bool) != true { failed = true }
             }
