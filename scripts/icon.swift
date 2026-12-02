@@ -10,7 +10,7 @@ func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ rad: CGFloat
     NSBezierPath(roundedRect: NSRect(x: x, y: y, width: w, height: h), xRadius: rad, yRadius: rad).fill()
 }
 color(0.89,0.84,0.97).setFill()
-NSBezierPath(rect: NSRect(x: 0, y: 0, width: size, height: size)).fill()
+NSBezierPath(rect: NSRect(x: 0, y: 0, width: CGFloat(size), height: CGFloat(size))).fill()
 rect(235, 208, 500, 590, 96, color(0.68,0.55,0.85))
 rect(300, 265, 500, 590, 96, color(0.99,0.98,1.0))
 let check = NSBezierPath()
