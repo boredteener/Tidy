@@ -4,8 +4,6 @@ import PhotosUI
 import AVKit
 import UIKit
 
-private let lavender = Color(red: 0.52, green: 0.37, blue: 0.78)
-private let soft = Color(red: 0.91, green: 0.87, blue: 0.98)
 
 enum Decision: String, Codable { case keep, remove }
 struct Ledger: Codable {
@@ -30,6 +28,17 @@ final class LibraryStore: NSObject, ObservableObject, PHPhotoLibraryChangeObserv
     @Published var busy = false
     @Published var error: String?
     @Published var loaded = false
+    @Published var theme: TidyTheme = TidyTheme(rawValue: UserDefaults.standard.string(forKey: "tidy.theme") ?? "") ?? .lavender {
+        didSet { UserDefaults.standard.set(theme.rawValue, forKey: "tidy.theme") }
+    }
+    @Published var measuredSizes: [String: Double] = [:]
+    var accent: Color { theme.color }
+    var libraryAssets: [PHAsset] { months.flatMap(\.assets) }
+    func resolve(_ ids: [String]) -> [PHAsset] { ids.compactMap { all[$0] } }
+    func canUndo(in assets: [PHAsset]) -> Bool {
+        guard canUndo, let last = history.last else { return false }
+        return assets.contains { $0.localIdentifier == last.id }
+    }
     private let defaultsKey = "tidy.ledger.v1"
     private var all: [String: PHAsset] = [:]
     private var history: [UndoEntry] = []
@@ -151,14 +160,16 @@ final class LibraryStore: NSObject, ObservableObject, PHPhotoLibraryChangeObserv
         history.removeAll { $0.id == asset.localIdentifier }
         save()
     }
-    func resetMonth(_ key: String) {
+    func resetMonth(_ key: String) { resetReview(assets(in: key)) }
+    func resetReview(_ assets: [PHAsset]) {
         guard !busy else { return }
-        let ids = Set(assets(in: key).map(\.localIdentifier))
+        let ids = Set(assets.map(\.localIdentifier))
         for id in ids { ledger.decisions.removeValue(forKey: id) }
         history.removeAll { ids.contains($0.id) }
         save()
     }
     func estimate(_ asset: PHAsset) -> Double {
+        if let measured = measuredSizes[asset.localIdentifier] { return measured }
         // Deliberately approximate: PhotoKit has no public cheap exact file-size API.
         if asset.mediaType == .video {
             let pixels = Double(asset.pixelWidth) * Double(asset.pixelHeight)
@@ -206,7 +217,7 @@ struct TidyApp: App {
     @Environment(\.scenePhase) private var phase
     var body: some Scene {
         WindowGroup {
-            RootView().environmentObject(store).tint(lavender)
+            RootView().environmentObject(store).tint(store.accent)
                 .onAppear { store.refresh() }
                 .onChange(of: phase) { _, value in if value == .active { store.refresh() } }
         }
@@ -221,6 +232,8 @@ struct RootView: View {
                 TabView {
                     NavigationStack { HomeView() }
                         .tabItem { Label("Home", systemImage: "house.fill") }
+                    NavigationStack { CleanToolsView() }
+                        .tabItem { Label("Clean", systemImage: "sparkles") }
                     NavigationStack { QueueView() }
                         .tabItem { Label("Review", systemImage: "tray.full") }
                         .badge(store.queued.count)
@@ -230,7 +243,7 @@ struct RootView: View {
             } else {
                 VStack(spacing: 22) {
                     Image(systemName: "photo.on.rectangle.angled")
-                        .font(.system(size: 64, weight: .light)).foregroundStyle(lavender)
+                        .font(.system(size: 64, weight: .light)).foregroundStyle(store.accent)
                     Text("tidy.").font(.system(size: 52, weight: .heavy, design: .rounded))
                     Text("A little less clutter.").font(.title2.bold())
                     Text("Give Tidy access to your camera roll to sort photos and videos. Nothing is uploaded by Tidy, and nothing is deleted without your confirmation.")
@@ -275,7 +288,7 @@ struct HomeView: View {
                             .background(.white.opacity(0.2), in: Capsule())
                     }.buttonStyle(.plain)
                 }.foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20).background(lavender, in: RoundedRectangle(cornerRadius: 26))
+                    .padding(20).background(store.accent, in: RoundedRectangle(cornerRadius: 26))
                 if store.authorization == .limited {
                     Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -306,6 +319,7 @@ struct HomeView: View {
 }
 
 struct MonthRow: View {
+    @EnvironmentObject var store: LibraryStore
     let group: MonthGroup
     let count: Int
     var body: some View {
@@ -321,9 +335,9 @@ struct MonthRow: View {
                 }
                 Spacer()
                 Image(systemName: count == group.assets.count ? "checkmark.circle.fill" : "chevron.right")
-                    .foregroundStyle(lavender)
+                    .foregroundStyle(store.accent)
             }
-            ProgressView(value: Double(count), total: Double(max(1, group.assets.count))).tint(lavender)
+            ProgressView(value: Double(count), total: Double(max(1, group.assets.count))).tint(store.accent)
         }.padding(14).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
     }
 }
@@ -332,11 +346,15 @@ struct SwipeView: View {
     @EnvironmentObject var store: LibraryStore
     let monthID: String
     let fallbackTitle: String
+    var selectedIDs: [String]? = nil
     @State private var drag = CGSize.zero
     @State private var showReset = false
     @State private var play = false
-    var assets: [PHAsset] { store.assets(in: monthID) }
-    var current: PHAsset? { store.pending(in: monthID).first }
+    var assets: [PHAsset] {
+        if let ids = selectedIDs { return store.resolve(ids) }
+        return store.assets(in: monthID)
+    }
+    var current: PHAsset? { assets.first { store.ledger.decisions[$0.localIdentifier] == nil } }
     var count: Int { store.reviewed(assets) }
     var body: some View {
         VStack(spacing: 15) {
@@ -345,9 +363,9 @@ struct SwipeView: View {
                 Spacer()
                 Button { withAnimation(.snappy) { store.undo() } } label: {
                     Label("Undo", systemImage: "arrow.uturn.backward")
-                }.disabled(!store.canUndo)
+                }.disabled(!store.canUndo(in: assets))
             }
-            ProgressView(value: Double(count), total: Double(max(1, assets.count))).tint(lavender)
+            ProgressView(value: Double(count), total: Double(max(1, assets.count))).tint(store.accent)
             if let asset = current {
                 GeometryReader { proxy in
                     ZStack {
@@ -364,7 +382,7 @@ struct SwipeView: View {
                             Text(drag.height < -abs(drag.width) ? "FAVORITE" : drag.width > 0 ? "KEEP" : "DELETE")
                                 .font(.title.bold()).padding(12)
                                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-                                .foregroundStyle(drag.height < -abs(drag.width) ? lavender : drag.width > 0 ? .green : .red)
+                                .foregroundStyle(drag.height < -abs(drag.width) ? store.accent : drag.width > 0 ? .green : .red)
                                 .frame(maxHeight: .infinity, alignment: .top).padding(18)
                         }
                     }
@@ -389,34 +407,35 @@ struct SwipeView: View {
                     if let date = asset.creationDate { Text(date.formatted(date: .abbreviated, time: .omitted)) }
                     if asset.mediaType == .video { Text("· \(Int(asset.duration)) sec") }
                     Spacer()
-                    if asset.isFavorite { Image(systemName: "heart.fill").foregroundStyle(lavender) }
+                    Text(store.bytes(store.estimate(asset)) + (store.measuredSizes[asset.localIdentifier] == nil ? " est." : ""))
+                    if asset.isFavorite { Image(systemName: "heart.fill").foregroundStyle(store.accent) }
                 }.font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 22) {
                     action("Delete", "trash", .red) { store.decide(asset, .remove) }
-                    action("Favorite", "heart", lavender) { store.favorite(asset) }
+                    action("Favorite", "heart", store.accent) { store.favorite(asset) }
                     action("Keep", "checkmark", .green) { store.decide(asset, .keep) }
                 }.frame(maxWidth: .infinity).disabled(store.busy)
                 Text("← delete  ·  ↑ favorite  ·  keep →").font(.caption).foregroundStyle(.secondary)
             } else {
                 Spacer()
-                Image(systemName: "checkmark.seal.fill").font(.system(size: 70)).foregroundStyle(lavender)
+                Image(systemName: "checkmark.seal.fill").font(.system(size: 70)).foregroundStyle(store.accent)
                 Text("All caught up!").font(.title.bold())
-                Text("You've reviewed everything in this month.").foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("Review this month again") { showReset = true }.buttonStyle(.bordered)
+                Text(selectedIDs == nil ? "You've reviewed everything in this month." : "You've reviewed every item in this collection.").foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button("Review again") { showReset = true }.buttonStyle(.bordered)
                 Spacer()
             }
             NavigationLink { QueueView() } label: {
                 Text("Review \(store.queued.count) deletions").font(.headline)
                     .frame(maxWidth: .infinity).padding(13)
-                    .background(lavender.opacity(0.13), in: Capsule())
-            }.buttonStyle(.plain).foregroundStyle(lavender)
+                    .background(store.accent.opacity(0.13), in: Capsule())
+            }.buttonStyle(.plain).foregroundStyle(store.accent)
         }.padding(18)
             .navigationTitle(store.months.first { $0.id == monthID }?.title ?? fallbackTitle)
             .navigationBarTitleDisplayMode(.inline)
-            .confirmationDialog("Reset this month's review?", isPresented: $showReset, titleVisibility: .visible) {
-                Button("Reset review", role: .destructive) { store.resetMonth(monthID) }
+            .confirmationDialog("Reset this review?", isPresented: $showReset, titleVisibility: .visible) {
+                Button("Reset review", role: .destructive) { store.resetReview(assets) }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("This clears keep and delete marks for this month. It doesn't restore already deleted photos or remove favorites.") }
+            } message: { Text("This clears keep and delete marks for these items across all cleaning categories. It doesn't restore deleted photos or remove favorites.") }
     }
     func action(_ title: String, _ symbol: String, _ color: Color, _ perform: @escaping () -> Void) -> some View {
         Button { withAnimation(.snappy) { perform() } } label: {
@@ -574,6 +593,9 @@ struct StatsView: View {
                 stat("Items reviewed", "\(store.reviewedTotal)", "checkmark.circle")
                 stat("Queued for deletion", "\(store.queued.count)", "tray")
                 stat("Deleted through Tidy", "\(store.ledger.deleted)", "trash")
+                stat("Kept in library", "\(store.libraryAssets.filter { store.ledger.decisions[$0.localIdentifier] == .keep }.count)", "heart")
+                stat("Remaining to review", "\(store.libraryAssets.count - store.reviewed(store.libraryAssets))", "photo.on.rectangle")
+                stat("Library reviewed", store.libraryAssets.isEmpty ? "0%" : "\(Int(Double(store.reviewed(store.libraryAssets)) / Double(store.libraryAssets.count) * 100))%", "chart.pie")
                 stat("Estimated size of deleted items", store.bytes(store.ledger.estimatedBytes), "internaldrive")
                 Text("Sizes are rough estimates based on dimensions and video duration, not actual file sizes. Space may not be reclaimed until Recently Deleted is emptied.").font(.footnote).foregroundStyle(.secondary)
             }.padding(18)
@@ -586,17 +608,24 @@ struct StatsView: View {
                 Text(value).font(.system(size: 30, weight: .bold, design: .rounded))
             }
             Spacer()
-            Image(systemName: symbol).font(.title2).foregroundStyle(lavender)
+            Image(systemName: symbol).font(.title2).foregroundStyle(store.accent)
         }.padding(18).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24))
     }
 }
 
 struct SettingsView: View {
+    @EnvironmentObject var store: LibraryStore
     @Environment(\.dismiss) var dismiss
     @AppStorage("tidy.haptics") private var haptics = true
     var body: some View {
         Form {
             Section("Preferences") { Toggle("Haptic feedback", isOn: $haptics) }
+            Section("Appearance") {
+                Picker("Theme", selection: $store.theme) {
+                    ForEach(TidyTheme.allCases) { theme in Text(theme.rawValue).tag(theme) }
+                }
+                NavigationLink("App icon") { IconPickerView() }
+            }
             Section("Privacy") {
                 Text("Tidy processes your photo library on your device. iCloud-only items may download through Apple's Photos service for preview.")
                 Button("Manage Photos access") {
@@ -604,7 +633,7 @@ struct SettingsView: View {
                 }
             }
             Section("About") {
-                LabeledContent("Version", value: "0.1")
+                LabeledContent("Version", value: "0.2")
                 Text("No ads. No subscriptions. No swipe limits.")
             }
         }.navigationTitle("Settings")
