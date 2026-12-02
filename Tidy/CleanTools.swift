@@ -13,7 +13,7 @@ enum TidyTheme: String, CaseIterable, Identifiable {
         case .cream: return Color(red: 0.55, green: 0.43, blue: 0.32)
         case .blue: return Color(red: 0.24, green: 0.47, blue: 0.72)
         case .green: return Color(red: 0.25, green: 0.53, blue: 0.40)
-        case .mono: return Color(uiColor: .label)
+        case .mono: return Color.gray
         }
     }
 }
@@ -126,7 +126,7 @@ enum LocalAnalyzer {
             }, completionHandler: { error in
                 lock.lock(); defer { lock.unlock() }
                 guard error == nil, count > 0 else { continuation.resume(returning: nil); return }
-                let fingerprint = hash ? digest.finalize().map { String(format: "%02x", $0) }.joined() : nil
+                let fingerprint: String? = hash ? digest.finalize().map { String(format: "%02x", $0) }.joined() : nil
                 continuation.resume(returning: (fingerprint, count))
             })
         }
@@ -276,7 +276,7 @@ struct CleanToolsView: View {
                 }.buttonStyle(.plain)
                 NavigationLink { SwipeView(monthID: "shuffle", fallbackTitle: "Random shuffle", selectedIDs: shuffleIDs) } label: {
                     tile("Random shuffle", "A random mix of unreviewed items", "shuffle")
-                }.buttonStyle(.plain).simultaneousGesture(TapGesture().onEnded { makeShuffle() })
+                }.buttonStyle(.plain)
                 NavigationLink { AlbumCleanerView() } label: {
                     tile("Albums", "Clean one album at a time", "rectangle.stack")
                 }.buttonStyle(.plain)
